@@ -89,3 +89,15 @@ func TestNoSSORefreshFlag(t *testing.T) {
 	assert.NoError(t, cmd.Execute())
 	assert.True(t, got.NoSSORefresh)
 }
+
+func TestAzureFlags(t *testing.T) {
+	var got config.Config
+	cmd := NewRootCmd(func(c config.Config) error { got = c; return nil })
+	target := "/subscriptions/sub/resourceGroups/group/providers/Microsoft.Compute/virtualMachines/vm"
+	cmd.SetArgs([]string{"--provider", "azure", "--subscription", "sub", "--resource-group", "group", "--bastion", "bastion", "--target", target, "--host", "database.internal", "--local-port", "3307", "--remote-port", "3306"})
+	assert.NoError(t, cmd.Execute())
+	assert.Equal(t, "azure", got.Provider)
+	assert.Equal(t, "sub", got.AzureSubscription)
+	assert.Equal(t, "group", got.AzureResourceGroup)
+	assert.Equal(t, "bastion", got.AzureBastion)
+}

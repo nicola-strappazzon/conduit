@@ -1,4 +1,4 @@
-// Command conduit opens an AWS SSM port-forwarding session.
+// Command conduit opens an AWS SSM or Azure Bastion port-forwarding session.
 package main
 
 import (

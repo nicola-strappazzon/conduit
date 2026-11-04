@@ -16,8 +16,8 @@ func NewRootCmd(run RunFunc) *cobra.Command {
 	opts := config.Defaults()
 	cmd := &cobra.Command{
 		Use:           "conduit",
-		Short:         "A CLI that simplifies AWS SSM port forwarding.",
-		Long:          "Conduit opens and maintains AWS SSM port-forwarding connections. It handles SSO login and can reconnect automatically when a session ends.",
+		Short:         "A CLI that simplifies AWS SSM and Azure Bastion port forwarding.",
+		Long:          "Conduit opens and maintains AWS SSM or Azure Bastion port-forwarding connections. It handles login and can reconnect automatically when a session ends.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -32,9 +32,15 @@ func NewRootCmd(run RunFunc) *cobra.Command {
 	}
 
 	flags := cmd.Flags()
+	flags.StringVar(&opts.Provider, "provider", opts.Provider, "Cloud provider: aws or azure")
+	flags.StringVar(&opts.AzureTenant, "tenant-id", opts.AzureTenant, "Microsoft Entra tenant ID or domain (optional)")
+	flags.StringVar(&opts.AzureClientID, "client-id", opts.AzureClientID, "Microsoft Entra public client application ID (optional)")
+	flags.StringVar(&opts.AzureSubscription, "subscription", opts.AzureSubscription, "Azure subscription ID (required for Azure)")
+	flags.StringVar(&opts.AzureResourceGroup, "resource-group", opts.AzureResourceGroup, "Azure Bastion resource group (required for Azure)")
+	flags.StringVar(&opts.AzureBastion, "bastion", opts.AzureBastion, "Azure Bastion name (required for Azure)")
 	flags.StringVar(&opts.Profile, "profile", opts.Profile, "AWS profile")
 	flags.StringVar(&opts.Region, "region", opts.Region, "AWS region")
-	flags.StringVar(&opts.Target, "target", opts.Target, "SSM instance ID (required)")
+	flags.StringVar(&opts.Target, "target", opts.Target, "SSM instance ID or Azure VM/VMSS instance resource ID (required)")
 	flags.StringVar(&opts.Document, "document", opts.Document, "SSM document")
 	flags.StringVar(&opts.RemotePort, "remote-port", opts.RemotePort, "Remote port (required)")
 	flags.StringVar(&opts.ListenAddress, "listen-address", opts.ListenAddress, "Local IP address to listen on")

@@ -5,7 +5,7 @@
 
 [Requirements](#requirements) · [Installation](#installation) · [Usage](#usage)
 
-Conduit is a CLI for AWS SSM port forwarding. It opens the SSO login page when needed and reconnects when a session ends.
+Conduit is a CLI for AWS SSM and Azure Bastion port forwarding. It opens the SSO login page when needed and reconnects when a session ends.
 
 ![Demo](assets/demo.gif)
 
@@ -44,6 +44,8 @@ sudo nohup socat TCP-LISTEN:3306,fork,reuseaddr TCP:example.cxvub4jf47su.eu-cent
 ```
 
 ## Requirements
+
+### AWS (default provider)
 
 - An AWS profile allowed to start SSM sessions.
 - The [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) in your `PATH`.
@@ -141,3 +143,72 @@ If the shared token expires before the managing instance renews it, credential
 requests fail until it is renewed. This flag does not add a background refresh
 schedule to the managing instance; it checks SSO when opening or reconnecting
 its tunnel.
+
+### Azure Bastion
+
+Select `--provider azure` to forward a private service through an Azure VM or
+VM scale set instance using Bastion and Microsoft Entra ID authentication.
+AWS remains the default provider.
+
+Azure support is built into the Go binary. Azure CLI, its extensions, OpenSSH
+executables, and remote `socat` are not required.
+
+The Bastion must support native client connections (Standard or Premium with
+native client support enabled). Your account needs the appropriate Bastion/VM
+read permissions and VM login role. The target VM needs Entra SSH login enabled,
+SSH TCP forwarding permitted, and network access to the destination service.
+
+```bash
+conduit \
+  --provider azure \
+  --subscription '<subscription-id>' \
+  --resource-group '<bastion-resource-group>' \
+  --bastion '<bastion-name>' \
+  --target '/subscriptions/<subscription-id>/resourceGroups/<vm-resource-group>/providers/Microsoft.Compute/virtualMachines/<vm-name>' \
+  --host '<database>.mysql.database.azure.com' \
+  --remote-port 3306 \
+  --local-port 3307 \
+  --no-browser
+```
+
+For a scale set instance, use a target resource ID ending in
+`/providers/Microsoft.Compute/virtualMachineScaleSets/<scale-set>/virtualMachines/<instance-id>`.
+Use the subscription containing the Bastion and target VM. The target ID must
+refer to a current instance; an old developer console ID may no longer exist.
+
+Conduit uses Microsoft's MSAL Go library for device authorization, token
+renewal, and key-bound Entra SSH certificates. The first login prints a code
+and a URL you can open from another device. Unless `--no-browser` is set,
+Conduit also opens the verification page when a browser is available.
+
+Tokens are stored in protected files under the user's configuration directory
+(`conduit/azure`, directory mode 0700 and cache file mode 0600). Cached sessions
+are reused on subsequent runs. `--tenant-id` selects a specific Entra tenant
+(useful for guest accounts); `--client-id` selects a registered public client
+application if your organization requires one. The default is Microsoft's
+public developer sign-in client. Tenant policies may require an approved app
+or restrict device authorization.
+
+Conduit queries Bastion through the official Azure Resource Manager Go SDK,
+opens its HTTPS/WebSocket data plane, and runs SSH in Go. The private SSH key
+is ephemeral and stays in memory. Bastion Standard and Premium in Azure's
+public cloud are supported; the Bastion transport follows Microsoft's CLI
+extension protocol because the management SDK does not expose the data plane.
+
+The target VM's SSH host key is recorded on first use in `conduit/azure/known_hosts`
+and pinned by VM resource ID. A different key on subsequent runs is rejected;
+verify legitimate VM replacement before updating that file.
+
+Forwarding uses native SSH direct-tcpip channels from the VM to the destination,
+without opening a remote listener or running setup commands. Add
+`--listen-address 192.168.1.100` to connect from your LAN, or
+`--reconnect=false` to disable reconnection. Stopping Conduit closes its
+listener, active connections, SSH transport, and Bastion session.
+
+`--no-sso-refresh`, `--profile`, `--region`, and `--document` apply only to AWS;
+Azure manages its own token renewal.
+
+Native Azure support has offline tests covering MSAL login and refresh-based
+certificate issuance, persistent cache, WebSocket transport, SSH forwarding,
+host-key pinning, and cancellation. A real connection still needs verification
+against your Bastion, Entra policies, and VM SSH forwarding configuration.

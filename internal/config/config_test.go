@@ -37,3 +37,31 @@ func TestValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestAzureValidation(t *testing.T) {
+	c := Defaults()
+	c.Provider = "azure"
+	c.AzureSubscription = "sub"
+	c.AzureResourceGroup = "group"
+	c.AzureBastion = "bastion"
+	c.Host = "database.internal"
+	c.LocalPort = "3307"
+	c.RemotePort = "3306"
+	for _, target := range []string{
+		"/subscriptions/sub/resourceGroups/group/providers/Microsoft.Compute/virtualMachines/vm",
+		"/subscriptions/sub/resourceGroups/group/providers/Microsoft.Compute/virtualMachineScaleSets/console/virtualMachines/1",
+	} {
+		c.Target = target
+		assert.NoError(t, c.Validate())
+	}
+	c.NoSSORefresh = true
+	assert.ErrorContains(t, c.Validate(), "only supported with AWS")
+	c.NoSSORefresh = false
+	c.Target = "i-aws-instance"
+	assert.ErrorContains(t, c.Validate(), "Azure VM")
+	c.Target = "/subscriptions/sub/resourceGroups/group/providers/Microsoft.Compute/virtualMachines/vm"
+	c.AzureBastion = ""
+	assert.ErrorContains(t, c.Validate(), `"bastion"`)
+	c.Provider = "unknown"
+	assert.ErrorContains(t, c.Validate(), "--provider")
+}

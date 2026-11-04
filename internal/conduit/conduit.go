@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"conduit/internal/aws"
+	"conduit/internal/azure"
 	"conduit/internal/browser"
 	"conduit/internal/config"
 	"conduit/internal/socat"
@@ -44,6 +45,9 @@ type dependencies struct {
 func Run(cfg config.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if cfg.Provider == "azure" {
+		return azure.Run(ctx, cfg)
+	}
 	return runWithContext(ctx, cfg, productionDependencies(cfg))
 }
 
