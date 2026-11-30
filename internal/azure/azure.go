@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -108,7 +109,7 @@ func runSession(ctx context.Context, cfg config.Config, identity *identity, dir 
 	// Close the transport on cancellation even while SSH is handshaking.
 	stop := context.AfterFunc(ctx, func() { tunnel.Close() })
 	defer stop()
-	callback, err := hostKeyCallback(filepath.Join(dir, "known_hosts"), cfg.Target)
+	callback, err := hostKeyCallback(filepath.Join(dir, "known_hosts"), cfg.Target, cfg.AcceptHostKeyChange)
 	if err != nil {
 		return err
 	}
@@ -124,7 +125,7 @@ func runSession(ctx context.Context, cfg config.Config, identity *identity, dir 
 	return serveSSH(ctx, listener, sshClient, net.JoinHostPort(cfg.Host, cfg.RemotePort))
 }
 
-func hostKeyCallback(path, target string) (ssh.HostKeyCallback, error) {
+func hostKeyCallback(path, target string, acceptChange bool) (ssh.HostKeyCallback, error) {
 	// Pin keys by resource ID, not the transient WebSocket address or SSH port.
 	sum := sha256.Sum256([]byte(target))
 	host := hex.EncodeToString(sum[:]) + ".conduit.azure:22"
@@ -145,8 +146,23 @@ func hostKeyCallback(path, target string) (ssh.HostKeyCallback, error) {
 			return nil
 		}
 		var keyErr *knownhosts.KeyError
-		if !errors.As(err, &keyErr) || len(keyErr.Want) > 0 {
-			return fmt.Errorf("Azure VM host key does not match %s: %w", path, err)
+		if !errors.As(err, &keyErr) {
+			return fmt.Errorf("checking Azure VM host key in %s: %w", path, err)
+		}
+		if len(keyErr.Want) > 0 {
+			if !acceptChange {
+				var fingerprints []string
+				for _, want := range keyErr.Want {
+					fingerprints = append(fingerprints, ssh.FingerprintSHA256(want.Key))
+				}
+				return fmt.Errorf("Azure VM host key does not match %s for target %s. The VM may have been recreated or its SSH keys rotated.\nStored key(s): %s\nReceived key: %s\nIf you have verified the change, rerun with --accept-host-key-change: %w", path, target, strings.Join(fingerprints, ", "), ssh.FingerprintSHA256(key), err)
+			}
+			if err := replaceHostKey(path, host, key, keyErr.Want); err != nil {
+				return fmt.Errorf("replacing Azure VM host key: %w", err)
+			}
+			log.Printf("replaced Azure VM host key for %s: %s", target, ssh.FingerprintSHA256(key))
+			check, err = knownhosts.New(path)
+			return err
 		}
 		file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
 		if err != nil {
@@ -156,9 +172,50 @@ func hostKeyCallback(path, target string) (ssh.HostKeyCallback, error) {
 		_, err = fmt.Fprintln(file, knownhosts.Line([]string{host}, key))
 		if err == nil {
 			log.Printf("recorded Azure VM host key %s", ssh.FingerprintSHA256(key))
+			check, err = knownhosts.New(path)
 		}
 		return err
 	}, nil
+}
+
+// replaceHostKey preserves unrelated entries and replaces the file atomically.
+func replaceHostKey(path, host string, key ssh.PublicKey, old []knownhosts.KnownKey) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	lines := strings.SplitAfter(string(data), "\n")
+	for _, entry := range old {
+		if entry.Line < 1 || entry.Line > len(lines) {
+			return fmt.Errorf("%s changed while replacing the host key; retry", path)
+		}
+		line := lines[entry.Line-1]
+		fields := strings.Fields(line)
+		// Conduit writes one alias per line. Refuse to remove entries that
+		// have been manually shared with other hosts or marked as authorities.
+		if len(fields) < 3 || fields[0] != knownhosts.Normalize(host) || fields[1] != entry.Key.Type() || fields[2] != strings.Fields(string(ssh.MarshalAuthorizedKey(entry.Key)))[1] {
+			return fmt.Errorf("entry at %s:%d is not dedicated to this target; update it manually", path, entry.Line)
+		}
+		lines[entry.Line-1] = ""
+	}
+	contents := strings.Join(lines, "")
+	if contents != "" && !strings.HasSuffix(contents, "\n") {
+		contents += "\n"
+	}
+	contents += knownhosts.Line([]string{host}, key) + "\n"
+	file, err := os.CreateTemp(filepath.Dir(path), ".known_hosts-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	if _, err := file.WriteString(contents); err != nil {
+		file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
 }
 
 func serveSSH(parent context.Context, listener net.Listener, client *ssh.Client, target string) error {
@@ -252,6 +309,11 @@ func keepAlive(ctx context.Context, client *ssh.Client, cancel context.CancelFun
 }
 
 func permanentSessionError(err error) bool {
+	var keyError *knownhosts.KeyError
+	var revokedError *knownhosts.RevokedError
+	if errors.As(err, &keyError) || errors.As(err, &revokedError) {
+		return true
+	}
 	status := 0
 	var bastionError *bastionHTTPError
 	var armError *azcore.ResponseError

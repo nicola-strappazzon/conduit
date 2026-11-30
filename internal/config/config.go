@@ -11,26 +11,27 @@ import (
 
 // Config holds the values accepted by the Conduit command line.
 type Config struct {
-	Provider           string
-	AzureTenant        string
-	AzureClientID      string
-	AzureSubscription  string
-	AzureResourceGroup string
-	AzureBastion       string
-	Profile            string
-	Region             string
-	Target             string
-	Document           string
-	ListenAddress      string
-	LocalPort          string
-	RemotePort         string
-	Reconnect          bool
-	ReconnectMS        int
-	ChromeProfile      string
-	NoBrowser          bool
-	NoSSORefresh       bool
-	Debug              bool
-	Host               string
+	Provider            string
+	AzureTenant         string
+	AzureClientID       string
+	AzureSubscription   string
+	AzureResourceGroup  string
+	AzureBastion        string
+	Profile             string
+	Region              string
+	Target              string
+	Document            string
+	ListenAddress       string
+	LocalPort           string
+	RemotePort          string
+	Reconnect           bool
+	ReconnectMS         int
+	ChromeProfile       string
+	NoBrowser           bool
+	NoSSORefresh        bool
+	Debug               bool
+	AcceptHostKeyChange bool
+	Host                string
 }
 
 // Defaults returns the configuration used before command-line flags are read.
@@ -50,6 +51,9 @@ func Defaults() Config {
 func (c Config) Validate() error {
 	if c.Provider != "" && c.Provider != "aws" && c.Provider != "azure" {
 		return fmt.Errorf("--provider must be aws or azure")
+	}
+	if c.AcceptHostKeyChange && c.Provider != "azure" {
+		return fmt.Errorf("--accept-host-key-change is only supported with Azure")
 	}
 	if c.Provider == "azure" && c.NoSSORefresh {
 		return fmt.Errorf("--no-sso-refresh is only supported with AWS; Azure manages its own token cache")

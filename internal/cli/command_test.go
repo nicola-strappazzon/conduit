@@ -12,20 +12,21 @@ func TestRootCommandFlags(t *testing.T) {
 	cmd := NewRootCmd(func(config.Config) error { return nil })
 
 	want := map[string]string{
-		"profile":            "name",
-		"listen-address":     "127.0.0.1",
-		"region":             "eu-central-1",
-		"target":             "",
-		"document":           "AWS-StartPortForwardingSession",
-		"remote-port":        "",
-		"local-port":         "",
-		"reconnect":          "true",
-		"reconnect-delay-ms": "2000",
-		"chrome-profile":     "",
-		"no-browser":         "false",
-		"no-sso-refresh":     "false",
-		"debug":              "false",
-		"host":               "",
+		"profile":                "name",
+		"listen-address":         "127.0.0.1",
+		"region":                 "eu-central-1",
+		"target":                 "",
+		"document":               "AWS-StartPortForwardingSession",
+		"remote-port":            "",
+		"local-port":             "",
+		"reconnect":              "true",
+		"reconnect-delay-ms":     "2000",
+		"chrome-profile":         "",
+		"no-browser":             "false",
+		"no-sso-refresh":         "false",
+		"debug":                  "false",
+		"accept-host-key-change": "false",
+		"host":                   "",
 	}
 
 	for name, defaultValue := range want {
@@ -94,9 +95,10 @@ func TestAzureFlags(t *testing.T) {
 	var got config.Config
 	cmd := NewRootCmd(func(c config.Config) error { got = c; return nil })
 	target := "/subscriptions/sub/resourceGroups/group/providers/Microsoft.Compute/virtualMachines/vm"
-	cmd.SetArgs([]string{"--provider", "azure", "--subscription", "sub", "--resource-group", "group", "--bastion", "bastion", "--target", target, "--host", "database.internal", "--local-port", "3307", "--remote-port", "3306"})
+	cmd.SetArgs([]string{"--provider", "azure", "--accept-host-key-change", "--subscription", "sub", "--resource-group", "group", "--bastion", "bastion", "--target", target, "--host", "database.internal", "--local-port", "3307", "--remote-port", "3306"})
 	assert.NoError(t, cmd.Execute())
 	assert.Equal(t, "azure", got.Provider)
+	assert.True(t, got.AcceptHostKeyChange)
 	assert.Equal(t, "sub", got.AzureSubscription)
 	assert.Equal(t, "group", got.AzureResourceGroup)
 	assert.Equal(t, "bastion", got.AzureBastion)

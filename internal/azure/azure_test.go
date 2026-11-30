@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -20,6 +21,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 func TestBastionTunnelRoundTrip(t *testing.T) {
@@ -119,18 +121,82 @@ func TestHostKeyPinning(t *testing.T) {
 	require.NoError(t, err)
 	signer, err := ssh.NewSignerFromKey(key)
 	require.NoError(t, err)
-	callback, err := hostKeyCallback(path, "vm-resource-id")
+	callback, err := hostKeyCallback(path, "vm-resource-id", false)
 	require.NoError(t, err)
 	addr := &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 22}
 	require.NoError(t, callback("ignored", addr, signer.PublicKey()))
-	callback, err = hostKeyCallback(path, "vm-resource-id")
+	callback, err = hostKeyCallback(path, "vm-resource-id", false)
 	require.NoError(t, err)
 	require.NoError(t, callback("ignored", addr, signer.PublicKey()))
 	other, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	otherSigner, err := ssh.NewSignerFromKey(other)
 	require.NoError(t, err)
-	require.ErrorContains(t, callback("ignored", addr, otherSigner.PublicKey()), "does not match")
+	// A mismatch must be actionable, permanent, and leave the file intact.
+	before, err := os.ReadFile(path)
+	require.NoError(t, err)
+	mismatch := callback("ignored", addr, otherSigner.PublicKey())
+	require.ErrorContains(t, mismatch, "does not match")
+	require.ErrorContains(t, mismatch, "--accept-host-key-change")
+	require.ErrorContains(t, mismatch, ssh.FingerprintSHA256(signer.PublicKey()))
+	require.ErrorContains(t, mismatch, ssh.FingerprintSHA256(otherSigner.PublicKey()))
+	require.True(t, permanentSessionError(mismatch))
+	cfg := config.Defaults()
+	calls := 0
+	require.ErrorIs(t, run(context.Background(), cfg, func(context.Context) error {
+		calls++
+		if calls > 1 {
+			t.Fatal("host key mismatch must stop reconnection")
+		}
+		return errors.Join(errors.New("SSH handshake failed"), mismatch)
+	}), mismatch)
+	require.Equal(t, 1, calls)
+	after, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+
+	// Keep a second target and a comment to verify replacement is scoped.
+	unrelated, err := hostKeyCallback(path, "another-vm", false)
+	require.NoError(t, err)
+	require.NoError(t, unrelated("ignored", addr, signer.PublicKey()))
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+	require.NoError(t, err)
+	_, err = file.WriteString("# keep this comment\n")
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+	before, err = os.ReadFile(path)
+	require.NoError(t, err)
+
+	callback, err = hostKeyCallback(path, "vm-resource-id", true)
+	require.NoError(t, err)
+	require.NoError(t, callback("ignored", addr, otherSigner.PublicKey()))
+	// A repeated check should not append duplicate keys.
+	require.NoError(t, callback("ignored", addr, otherSigner.PublicKey()))
+	after, err = os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, strings.SplitAfter(string(before), "\n")[1:3], strings.SplitAfter(string(after), "\n")[:2])
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0600), info.Mode().Perm())
+
+	callback, err = hostKeyCallback(path, "vm-resource-id", false)
+	require.NoError(t, err)
+	require.NoError(t, callback("ignored", addr, otherSigner.PublicKey()))
+	require.Error(t, callback("ignored", addr, signer.PublicKey()))
+	unrelated, err = hostKeyCallback(path, "another-vm", false)
+	require.NoError(t, err)
+	require.NoError(t, unrelated("ignored", addr, signer.PublicKey()))
+	require.Error(t, unrelated("ignored", addr, otherSigner.PublicKey()))
+
+	// Explicit acceptance must never override a revoked key.
+	revokedPath := filepath.Join(t.TempDir(), "known_hosts")
+	require.NoError(t, os.WriteFile(revokedPath, []byte("@revoked "+knownhosts.Line([]string{"*"}, otherSigner.PublicKey())+"\n"), 0600))
+	callback, err = hostKeyCallback(revokedPath, "vm-resource-id", true)
+	require.NoError(t, err)
+	var revoked *knownhosts.RevokedError
+	err = callback("ignored", addr, otherSigner.PublicKey())
+	require.ErrorAs(t, err, &revoked)
+	require.True(t, permanentSessionError(err))
 }
 
 func TestReconnectAndCancel(t *testing.T) {

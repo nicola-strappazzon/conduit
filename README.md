@@ -197,7 +197,12 @@ extension protocol because the management SDK does not expose the data plane.
 
 The target VM's SSH host key is recorded on first use in `conduit/azure/known_hosts`
 and pinned by VM resource ID. A different key on subsequent runs is rejected;
-verify legitimate VM replacement before updating that file.
+the error shows the stored and received SHA256 fingerprints. If you have verified
+that the VM was legitimately recreated or its SSH keys rotated, rerun the same
+command with `--accept-host-key-change`. Conduit replaces only the conflicting
+key entries for the current `--target` and continues connecting. This flag applies
+only to Azure and authorizes changes for that invocation, including reconnects;
+omit it on subsequent runs to restore the default rejection of changed keys.
 
 Forwarding uses native SSH direct-tcpip channels from the VM to the destination,
 without opening a remote listener or running setup commands. Add

@@ -50,6 +50,7 @@ func NewRootCmd(run RunFunc) *cobra.Command {
 	flags.StringVar(&opts.ChromeProfile, "chrome-profile", opts.ChromeProfile, "Chrome profile for SSO")
 	flags.BoolVar(&opts.NoSSORefresh, "no-sso-refresh", opts.NoSSORefresh, "Use cached SSO tokens without refreshing or starting login")
 	flags.BoolVar(&opts.NoBrowser, "no-browser", opts.NoBrowser, "Print the SSO login URL instead of opening a browser")
+	flags.BoolVar(&opts.AcceptHostKeyChange, "accept-host-key-change", false, "Replace a changed SSH host key for the Azure target after verifying the change")
 	flags.BoolVar(&opts.Debug, "debug", opts.Debug, "Show session details")
 	flags.StringVar(&opts.Host, "host", opts.Host, "Service host (required)")
 	cmd.AddCommand(version.NewCommand())
