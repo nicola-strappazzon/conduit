@@ -24,7 +24,7 @@ Conduit sends traffic through an SSM-managed bastion to a private service:
 ```mermaid
 flowchart LR
     local["Your machine<br/>localhost:3306"]
-    bastion["Bastion<br/>:3306"]
+    bastion["Bastion<br/>:27227"]
     rds["RDS<br/>:3306"]
 
     local -->|SSM protocol| bastion
@@ -33,14 +33,14 @@ flowchart LR
 
 The bastion needs SSM, access to the RDS instance, `socat`, and `sudo`.
 
-Conduit starts or reuses `socat` before it opens the tunnel. The same `--remote-port` is used on the bastion and the service.
+Conduit starts or reuses `socat` before it opens the tunnel. On the bastion, `socat` listens on a port between 20000 and 29999 derived from `--host` and `--remote-port`, so tunnels to different services through the same bastion never share a listener, even when they use the same `--remote-port`.
 
-When Conduit exits normally, or after `Ctrl+C`, it stops the `socat` listener for that port.
+When Conduit exits normally, or after `Ctrl+C`, it stops the `socat` listener for that host and port.
 
 It runs this command on the bastion:
 
 ```bash
-sudo nohup socat TCP-LISTEN:3306,fork,reuseaddr TCP:example.cxvub4jf47su.eu-central-1.rds.amazonaws.com:3306 </dev/null >/tmp/socat-3306.log 2>&1 &
+sudo nohup socat TCP-LISTEN:27227,fork,reuseaddr TCP:example.cxvub4jf47su.eu-central-1.rds.amazonaws.com:3306 </dev/null >/tmp/socat-27227.log 2>&1 &
 ```
 
 ## Requirements

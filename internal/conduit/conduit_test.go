@@ -8,6 +8,7 @@ import (
 
 	"conduit/internal/aws"
 	"conduit/internal/config"
+	"conduit/internal/socat"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -76,7 +77,9 @@ func TestRunWithInjectedDependencies(t *testing.T) {
 		browserAvailable: func() bool { return true },
 		runSession: func(_ context.Context, _ sessionClient, params aws.SessionParams, _ config.Config) error {
 			assert.Equal(t, "i-test", params.Target)
-			assert.Equal(t, []string{"3307"}, params.Parameters["portNumber"])
+			bastionPort, err := socat.ListenPort("database.internal", "3307")
+			assert.NoError(t, err)
+			assert.Equal(t, []string{bastionPort}, params.Parameters["portNumber"])
 			return errors.New("plugin exited")
 		},
 		ensureSocat: func(_ context.Context, _ sessionClient, target, host, port string) error {
@@ -85,7 +88,7 @@ func TestRunWithInjectedDependencies(t *testing.T) {
 			assert.Equal(t, "3307", port)
 			return nil
 		},
-		stopSocat: func(context.Context, sessionClient, string, string) error { return nil },
+		stopSocat: func(context.Context, sessionClient, string, string, string) error { return nil },
 		wait: func(context.Context, time.Duration) error {
 			assert.Fail(t, "wait called with reconnect disabled")
 			return nil
@@ -122,8 +125,9 @@ func TestRunEnsuresSocatBeforeForwarding(t *testing.T) {
 			assert.Equal(t, "3306", port)
 			return nil
 		},
-		stopSocat: func(_ context.Context, _ sessionClient, target, port string) error {
+		stopSocat: func(_ context.Context, _ sessionClient, target, host, port string) error {
 			assert.Equal(t, "i-bastion", target)
+			assert.Equal(t, "database.internal", host)
 			assert.Equal(t, "3306", port)
 			return nil
 		},
@@ -165,7 +169,7 @@ func TestRunSkipsBrowserWhenUnavailable(t *testing.T) {
 				},
 				browserAvailable: func() bool { return test.available },
 				ensureSocat:      func(context.Context, sessionClient, string, string, string) error { return nil },
-				stopSocat:        func(context.Context, sessionClient, string, string) error { return nil },
+				stopSocat:        func(context.Context, sessionClient, string, string, string) error { return nil },
 				runSession:       func(context.Context, sessionClient, aws.SessionParams, config.Config) error { return nil },
 				wait:             func(context.Context, time.Duration) error { return nil },
 			}
@@ -184,6 +188,8 @@ func TestRunWithoutSSORefresh(t *testing.T) {
 	cfg := config.Defaults()
 	cfg.NoSSORefresh = true
 	cfg.NoBrowser = true
+	cfg.Host = "database.internal"
+	cfg.RemotePort = "3306"
 	deps := dependencies{
 		newClient: func(context.Context, string, string) (sessionClient, error) { return fakeSessionClient{}, nil },
 		ensureSSOLogin: func(context.Context, string, string, func(string) error) error {
@@ -191,7 +197,7 @@ func TestRunWithoutSSORefresh(t *testing.T) {
 			return nil
 		},
 		ensureSocat: func(context.Context, sessionClient, string, string, string) error { return nil },
-		stopSocat:   func(context.Context, sessionClient, string, string) error { return nil },
+		stopSocat:   func(context.Context, sessionClient, string, string, string) error { return nil },
 		runSession:  func(context.Context, sessionClient, aws.SessionParams, config.Config) error { sessions++; return nil },
 		wait:        func(context.Context, time.Duration) error { return context.Canceled },
 	}

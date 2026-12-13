@@ -37,7 +37,7 @@ type dependencies struct {
 	browserAvailable func() bool
 	runSession       func(context.Context, sessionClient, aws.SessionParams, config.Config) error
 	ensureSocat      func(context.Context, sessionClient, string, string, string) error
-	stopSocat        func(context.Context, sessionClient, string, string) error
+	stopSocat        func(context.Context, sessionClient, string, string, string) error
 	wait             func(context.Context, time.Duration) error
 }
 
@@ -81,11 +81,15 @@ func runWithContext(ctx context.Context, cfg config.Config, deps dependencies) e
 		}
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = deps.stopSocat(cleanupCtx, client, cfg.Target, cfg.RemotePort)
+		_ = deps.stopSocat(cleanupCtx, client, cfg.Target, cfg.Host, cfg.RemotePort)
 	}()
 
+	bastionPort, err := socat.ListenPort(cfg.Host, cfg.RemotePort)
+	if err != nil {
+		return err
+	}
 	parameters := map[string][]string{
-		"portNumber":      {cfg.RemotePort},
+		"portNumber":      {bastionPort},
 		"localPortNumber": {cfg.LocalPort},
 	}
 	params := aws.SessionParams{
@@ -142,8 +146,8 @@ func ensureSocat(ctx context.Context, client sessionClient, target, host, port s
 	return socat.NewManager(commandRunner{client: client}).Ensure(ctx, target, host, port)
 }
 
-func stopSocat(ctx context.Context, client sessionClient, target, port string) error {
-	return socat.NewManager(commandRunner{client: client}).Stop(ctx, target, port)
+func stopSocat(ctx context.Context, client sessionClient, target, host, port string) error {
+	return socat.NewManager(commandRunner{client: client}).Stop(ctx, target, host, port)
 }
 
 type commandRunner struct {

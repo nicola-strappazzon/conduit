@@ -3,6 +3,7 @@ package socat
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -22,10 +23,35 @@ func (r *fakeRunner) Run(_ context.Context, target, command string) (string, err
 }
 
 func TestEnsureCommand(t *testing.T) {
+	listen, err := ListenPort("database.internal", "3306")
+	assert.NoError(t, err)
+
 	command, err := EnsureCommand("database.internal", "3306")
 
 	assert.NoError(t, err)
-	assert.Equal(t, "sudo nohup socat TCP-LISTEN:3306,fork,reuseaddr TCP:database.internal:3306 </dev/null >/tmp/socat-3306.log 2>&1 &", command)
+	assert.Equal(t, "sudo nohup socat TCP-LISTEN:"+listen+",fork,reuseaddr TCP:database.internal:3306 </dev/null >/tmp/socat-"+listen+".log 2>&1 &", command)
+}
+
+func TestListenPortIsStableAndInRange(t *testing.T) {
+	first, err := ListenPort("database.internal", "3306")
+	assert.NoError(t, err)
+	second, err := ListenPort("database.internal", "3306")
+	assert.NoError(t, err)
+
+	assert.Equal(t, first, second)
+	value, err := strconv.Atoi(first)
+	assert.NoError(t, err)
+	assert.GreaterOrEqual(t, value, listenPortBase)
+	assert.Less(t, value, listenPortBase+listenPortRange)
+}
+
+func TestListenPortDiffersPerHost(t *testing.T) {
+	replica2, err := ListenPort("factorialmysql8-read-replica-2.c6msda1noilq.eu-central-1.rds.amazonaws.com", "3306")
+	assert.NoError(t, err)
+	replica4, err := ListenPort("factorialmysql8-read-replica-4.c6msda1noilq.eu-central-1.rds.amazonaws.com", "3306")
+	assert.NoError(t, err)
+
+	assert.NotEqual(t, replica2, replica4)
 }
 
 func TestEnsureCommandRejectsInvalidPort(t *testing.T) {
@@ -41,10 +67,13 @@ func TestEnsureCommandRejectsInvalidHost(t *testing.T) {
 }
 
 func TestStopCommand(t *testing.T) {
-	command, err := StopCommand("3306")
+	listen, err := ListenPort("database.internal", "3306")
+	assert.NoError(t, err)
+
+	command, err := StopCommand("database.internal", "3306")
 
 	assert.NoError(t, err)
-	assert.Equal(t, "sudo pkill -f 'socat TCP-LISTEN:3306,fork,reuseaddr' || true", command)
+	assert.Equal(t, "sudo pkill -f 'socat TCP-LISTEN:"+listen+",fork,reuseaddr TCP:database.internal:3306' || true", command)
 }
 
 func TestManagerEnsure(t *testing.T) {
@@ -54,7 +83,7 @@ func TestManagerEnsure(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, "i-bastion", runner.target)
-	assert.Contains(t, runner.command, "TCP-LISTEN:3306")
+	assert.Contains(t, runner.command, "TCP:database.internal:3306")
 }
 
 func TestManagerEnsureReturnsRunnerError(t *testing.T) {

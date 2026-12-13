@@ -4,8 +4,17 @@ package socat
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"regexp"
 	"strconv"
+)
+
+// Bastion listener ports are derived from host and port so that tunnels to
+// different services through the same bastion never share a listener. The
+// range sits below the Linux ephemeral range and above well-known services.
+const (
+	listenPortBase  = 20000
+	listenPortRange = 10000
 )
 
 var hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$`)
@@ -39,10 +48,10 @@ func (m Manager) Ensure(ctx context.Context, target, host, port string) error {
 	return nil
 }
 
-// Stop stops the listener for port without affecting socat listeners on other
-// ports.
-func (m Manager) Stop(ctx context.Context, target, port string) error {
-	command, err := StopCommand(port)
+// Stop stops the listener for host and port without affecting socat listeners
+// for other services.
+func (m Manager) Stop(ctx context.Context, target, host, port string) error {
+	command, err := StopCommand(host, port)
 	if err != nil {
 		return err
 	}
@@ -54,25 +63,44 @@ func (m Manager) Stop(ctx context.Context, target, port string) error {
 	return nil
 }
 
-// EnsureCommand builds the socat command used on the bastion.
-func EnsureCommand(host, port string) (string, error) {
-	value, err := strconv.Atoi(port)
-	if err != nil || value < 1 || value > 65535 {
-		return "", fmt.Errorf("port must be an integer between 1 and 65535")
+// ListenPort returns the bastion port that forwards to host:port.
+func ListenPort(host, port string) (string, error) {
+	listen, _, err := listenPort(host, port)
+	if err != nil {
+		return "", err
 	}
-	if !hostnamePattern.MatchString(host) {
-		return "", fmt.Errorf("host must be a hostname or IP address")
-	}
-
-	return fmt.Sprintf("sudo nohup socat TCP-LISTEN:%d,fork,reuseaddr TCP:%s:%d </dev/null >/tmp/socat-%d.log 2>&1 &", value, host, value, value), nil
+	return strconv.Itoa(listen), nil
 }
 
-// StopCommand builds the command that stops the listener for port.
-func StopCommand(port string) (string, error) {
+func listenPort(host, port string) (int, int, error) {
 	value, err := strconv.Atoi(port)
 	if err != nil || value < 1 || value > 65535 {
-		return "", fmt.Errorf("port must be an integer between 1 and 65535")
+		return 0, 0, fmt.Errorf("port must be an integer between 1 and 65535")
+	}
+	if !hostnamePattern.MatchString(host) {
+		return 0, 0, fmt.Errorf("host must be a hostname or IP address")
+	}
+	sum := fnv.New32a()
+	_, _ = fmt.Fprintf(sum, "%s:%d", host, value)
+	return listenPortBase + int(sum.Sum32()%listenPortRange), value, nil
+}
+
+// EnsureCommand builds the socat command used on the bastion.
+func EnsureCommand(host, port string) (string, error) {
+	listen, value, err := listenPort(host, port)
+	if err != nil {
+		return "", err
 	}
 
-	return fmt.Sprintf("sudo pkill -f 'socat TCP-LISTEN:%d,fork,reuseaddr' || true", value), nil
+	return fmt.Sprintf("sudo nohup socat TCP-LISTEN:%d,fork,reuseaddr TCP:%s:%d </dev/null >/tmp/socat-%d.log 2>&1 &", listen, host, value, listen), nil
+}
+
+// StopCommand builds the command that stops the listener for host and port.
+func StopCommand(host, port string) (string, error) {
+	listen, value, err := listenPort(host, port)
+	if err != nil {
+		return "", err
+	}
+
+	return fmt.Sprintf("sudo pkill -f 'socat TCP-LISTEN:%d,fork,reuseaddr TCP:%s:%d' || true", listen, host, value), nil
 }
