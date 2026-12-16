@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 // Bastion listener ports are derived from host and port so that tunnels to
@@ -16,6 +17,11 @@ const (
 	listenPortBase  = 20000
 	listenPortRange = 10000
 )
+
+// unresolvedMarker is printed by the setup command when the bastion cannot
+// resolve the host. The command writes it split by an empty string so that the
+// terminal echo of the command itself never matches.
+const unresolvedMarker = "conduit-unresolved-host"
 
 var hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$`)
 
@@ -41,9 +47,12 @@ func (m Manager) Ensure(ctx context.Context, target, host, port string) error {
 		return err
 	}
 
-	_, err = m.runner.Run(ctx, target, command)
+	output, err := m.runner.Run(ctx, target, command)
 	if err != nil {
 		return fmt.Errorf("running socat setup: %w", err)
+	}
+	if strings.Contains(output, unresolvedMarker) {
+		return fmt.Errorf("host %s does not resolve from bastion %s", host, target)
 	}
 	return nil
 }
@@ -85,14 +94,18 @@ func listenPort(host, port string) (int, int, error) {
 	return listenPortBase + int(sum.Sum32()%listenPortRange), value, nil
 }
 
-// EnsureCommand builds the socat command used on the bastion.
+// EnsureCommand builds the socat command used on the bastion. It starts the
+// listener only when the bastion can resolve host; socat resolves the target
+// on each connection, so a wrong host would otherwise fail silently.
 func EnsureCommand(host, port string) (string, error) {
 	listen, value, err := listenPort(host, port)
 	if err != nil {
 		return "", err
 	}
 
-	return fmt.Sprintf("sudo nohup socat TCP-LISTEN:%d,fork,reuseaddr TCP:%s:%d </dev/null >/tmp/socat-%d.log 2>&1 &", listen, host, value, listen), nil
+	half := len(unresolvedMarker) / 2
+	return fmt.Sprintf("if getent hosts %s >/dev/null; then sudo nohup socat TCP-LISTEN:%d,fork,reuseaddr TCP:%s:%d </dev/null >/tmp/socat-%d.log 2>&1 & else echo %s\"\"%s; fi",
+		host, listen, host, value, listen, unresolvedMarker[:half], unresolvedMarker[half:]), nil
 }
 
 // StopCommand builds the command that stops the listener for host and port.
