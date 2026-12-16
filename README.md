@@ -21,15 +21,7 @@ Conduit is a CLI for AWS SSM and Azure Bastion port forwarding. It opens the SSO
 
 Conduit sends traffic through an SSM-managed bastion to a private service:
 
-```mermaid
-flowchart LR
-    local["Your machine<br/>localhost:3306"]
-    bastion["Bastion<br/>:27227"]
-    rds["RDS<br/>:3306"]
-
-    local -->|SSM protocol| bastion
-    bastion -->|socat| rds
-```
+![How Conduit connects: your machine reaches localhost, the traffic travels over an encrypted AWS Systems Manager session to the bastion, and socat forwards it to the private RDS database](assets/how-it-works.svg)
 
 The bastion needs SSM, access to the RDS instance, `socat`, and `sudo`.
 
