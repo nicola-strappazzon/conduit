@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="400" viewBox="0 0 960 400" role="img" aria-labelledby="title desc">
+  <title id="title">How Conduit connects</title>
+  <desc id="desc">A client on your machine connects to localhost. Conduit's session-manager-plugin carries the traffic over an encrypted AWS Systems Manager session to the bastion, where socat forwards it to the private RDS database.</desc>
+  <style>
+    .card   { fill: #ffffff; stroke: #d0d7de; }
+    .node   { fill: #f6f8fa; stroke: #d0d7de; }
+    .vpc    { fill: #f0f6ff; stroke: #8fb4e8; }
+    .title  { fill: #1f2328; font: 600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .text   { fill: #59636e; font: 400 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .mono   { fill: #1f2328; font: 500 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .label  { fill: #59636e; font: 500 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .group  { fill: #2f6fca; font: 600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; letter-spacing: .06em; }
+    .tunnel { stroke: #2f81f7; }
+    .plain  { stroke: #8c959f; }
+    .dot    { fill: #2f81f7; }
+    .num    { fill: #ffffff; font: 700 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .step   { fill: #f6f8fa; stroke: #d0d7de; }
+    .rule   { stroke: #d0d7de; }
+    @media (prefers-color-scheme: dark) {
+      .card  { fill: #0d1117; stroke: #30363d; }
+      .node  { fill: #161b22; stroke: #30363d; }
+      .vpc   { fill: #0f1d33; stroke: #2f5a99; }
+      .title { fill: #e6edf3; }
+      .text  { fill: #9198a1; }
+      .mono  { fill: #e6edf3; }
+      .label { fill: #9198a1; }
+      .group { fill: #6ea8fe; }
+      .plain { stroke: #6e7681; }
+      .step  { fill: #161b22; stroke: #30363d; }
+      .rule  { stroke: #30363d; }
+    }
+  </style>
+
+  <defs>
+    <marker id="arrow-tunnel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#2f81f7"/>
+    </marker>
+    <marker id="arrow-plain" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#8c959f"/>
+    </marker>
+  </defs>
+
+  <rect class="card" x="0.5" y="0.5" width="959" height="399" rx="14"/>
+
+  <!-- Private network -->
+  <rect class="vpc" x="508" y="36" width="424" height="196" rx="12" stroke-dasharray="6 5"/>
+  <text class="group" x="528" y="60">PRIVATE VPC</text>
+
+  <!-- Your machine -->
+  <rect class="node" x="28" y="76" width="196" height="132" rx="10"/>
+  <text class="title" x="46" y="104">Your machine</text>
+  <text class="text" x="46" y="128">mysql, app, IDE…</text>
+  <text class="mono" x="46" y="150">localhost:3306</text>
+  <text class="text" x="46" y="184">conduit +</text>
+  <text class="text" x="46" y="200">session-manager-plugin</text>
+
+  <!-- AWS Systems Manager -->
+  <rect class="node" x="290" y="76" width="176" height="132" rx="10"/>
+  <text class="title" x="308" y="104">AWS Systems</text>
+  <text class="title" x="308" y="123">Manager</text>
+  <text class="text" x="308" y="152">Encrypted session,</text>
+  <text class="text" x="308" y="170">outbound HTTPS only.</text>
+  <text class="text" x="308" y="188">No open SSH port.</text>
+
+  <!-- Bastion -->
+  <rect class="node" x="528" y="76" width="176" height="132" rx="10"/>
+  <text class="title" x="546" y="104">Bastion (EC2)</text>
+  <text class="text" x="546" y="128">SSM agent</text>
+  <text class="mono" x="546" y="150">socat :27227</text>
+  <text class="text" x="546" y="184">Port derived from</text>
+  <text class="text" x="546" y="200">host + remote port</text>
+
+  <!-- RDS -->
+  <rect class="node" x="768" y="76" width="144" height="132" rx="10"/>
+  <text class="title" x="786" y="104">RDS</text>
+  <text class="text" x="786" y="128">MySQL</text>
+  <text class="mono" x="786" y="150">:3306</text>
+  <text class="text" x="786" y="184">Private, not</text>
+  <text class="text" x="786" y="200">reachable directly</text>
+
+  <!-- Connections -->
+  <text class="label" x="257" y="132" text-anchor="middle">HTTPS</text>
+  <line class="tunnel" x1="226" y1="144" x2="286" y2="144" stroke-width="2.5" marker-end="url(#arrow-tunnel)"/>
+  <text class="label" x="487" y="132" text-anchor="middle">SSM</text>
+  <line class="tunnel" x1="468" y1="144" x2="524" y2="144" stroke-width="2.5" marker-end="url(#arrow-tunnel)"/>
+  <text class="label" x="736" y="132" text-anchor="middle">TCP</text>
+  <line class="plain" x1="706" y1="144" x2="764" y2="144" stroke-width="2" marker-end="url(#arrow-plain)"/>
+
+  <!-- Steps -->
+  <line class="rule" x1="28" y1="262" x2="932" y2="262" stroke-width="1"/>
+
+  <rect class="step" x="28" y="284" width="290" height="88" rx="10"/>
+  <circle class="dot" cx="54" cy="312" r="12"/>
+  <text class="num" x="54" y="316" text-anchor="middle">1</text>
+  <text class="title" x="76" y="317">Log in</text>
+  <text class="text" x="46" y="344">Refreshes AWS SSO, opening the</text>
+  <text class="text" x="46" y="361">browser or printing the URL.</text>
+
+  <rect class="step" x="335" y="284" width="290" height="88" rx="10"/>
+  <circle class="dot" cx="361" cy="312" r="12"/>
+  <text class="num" x="361" y="316" text-anchor="middle">2</text>
+  <text class="title" x="383" y="317">Prepare the bastion</text>
+  <text class="text" x="353" y="344">Checks the host resolves, then starts</text>
+  <text class="text" x="353" y="361">or reuses socat for it.</text>
+
+  <rect class="step" x="642" y="284" width="290" height="88" rx="10"/>
+  <circle class="dot" cx="668" cy="312" r="12"/>
+  <text class="num" x="668" y="316" text-anchor="middle">3</text>
+  <text class="title" x="690" y="317">Forward</text>
+  <text class="text" x="660" y="344">Opens the tunnel and reconnects if it</text>
+  <text class="text" x="660" y="361">drops. Ctrl+C cleans up socat.</text>
+</svg>
