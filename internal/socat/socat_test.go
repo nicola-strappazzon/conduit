@@ -29,7 +29,8 @@ func TestEnsureCommand(t *testing.T) {
 	command, err := EnsureCommand("database.internal", "3306")
 
 	assert.NoError(t, err)
-	assert.Equal(t, "sudo nohup socat TCP-LISTEN:"+listen+",fork,reuseaddr TCP:database.internal:3306 </dev/null >/tmp/socat-"+listen+".log 2>&1 &", command)
+	assert.Equal(t, "if getent hosts database.internal >/dev/null; then sudo nohup socat TCP-LISTEN:"+listen+",fork,reuseaddr TCP:database.internal:3306 </dev/null >/tmp/socat-"+listen+".log 2>&1 & else echo conduit-unr\"\"esolved-host; fi", command)
+	assert.NotContains(t, command, unresolvedMarker)
 }
 
 func TestListenPortIsStableAndInRange(t *testing.T) {
@@ -92,4 +93,25 @@ func TestManagerEnsureReturnsRunnerError(t *testing.T) {
 	err := NewManager(runner).Ensure(context.Background(), "i-bastion", "database.internal", "3306")
 
 	assert.EqualError(t, err, "running socat setup: sudo failed")
+}
+
+func TestManagerEnsureFailsWhenHostDoesNotResolve(t *testing.T) {
+	command, err := EnsureCommand("database.internal", "3306")
+	assert.NoError(t, err)
+	// The pty transcript holds the echoed command followed by its output.
+	runner := &fakeRunner{output: command + "\r\n" + unresolvedMarker + "\r\nexit\r\n"}
+
+	err = NewManager(runner).Ensure(context.Background(), "i-bastion", "database.internal", "3306")
+
+	assert.EqualError(t, err, "host database.internal does not resolve from bastion i-bastion")
+}
+
+func TestManagerEnsureIgnoresEchoedCommand(t *testing.T) {
+	command, err := EnsureCommand("database.internal", "3306")
+	assert.NoError(t, err)
+	runner := &fakeRunner{output: command + "\r\nexit\r\n"}
+
+	err = NewManager(runner).Ensure(context.Background(), "i-bastion", "database.internal", "3306")
+
+	assert.NoError(t, err)
 }

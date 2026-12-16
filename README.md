@@ -40,8 +40,10 @@ When Conduit exits normally, or after `Ctrl+C`, it stops the `socat` listener fo
 It runs this command on the bastion:
 
 ```bash
-sudo nohup socat TCP-LISTEN:27227,fork,reuseaddr TCP:example.cxvub4jf47su.eu-central-1.rds.amazonaws.com:3306 </dev/null >/tmp/socat-27227.log 2>&1 &
+if getent hosts example.cxvub4jf47su.eu-central-1.rds.amazonaws.com >/dev/null; then sudo nohup socat TCP-LISTEN:27227,fork,reuseaddr TCP:example.cxvub4jf47su.eu-central-1.rds.amazonaws.com:3306 </dev/null >/tmp/socat-27227.log 2>&1 & else echo conduit-unr""esolved-host; fi
 ```
+
+If the bastion cannot resolve `--host`, Conduit exits with an error instead of opening a tunnel that never connects.
 
 ## Requirements
 
