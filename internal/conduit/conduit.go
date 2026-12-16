@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -35,6 +36,7 @@ type dependencies struct {
 	ensureSSOLogin   func(context.Context, string, string, func(string) error) error
 	openURL          func(string, string) error
 	browserAvailable func() bool
+	checkLocalPort   func(string, string) error
 	runSession       func(context.Context, sessionClient, aws.SessionParams, config.Config) error
 	ensureSocat      func(context.Context, sessionClient, string, string, string) error
 	stopSocat        func(context.Context, sessionClient, string, string, string) error
@@ -62,6 +64,7 @@ func productionDependencies(cfg config.Config) dependencies {
 		ensureSSOLogin:   aws.EnsureSSOLogin,
 		openURL:          browser.Open,
 		browserAvailable: browser.Available,
+		checkLocalPort:   checkLocalPort,
 		runSession:       runOnce,
 		ensureSocat:      ensureSocat,
 		stopSocat:        stopSocat,
@@ -70,6 +73,12 @@ func productionDependencies(cfg config.Config) dependencies {
 }
 
 func runWithContext(ctx context.Context, cfg config.Config, deps dependencies) error {
+	// Fail before touching the bastion: session-manager-plugin does not report
+	// a busy local port, so the tunnel would silently never accept traffic.
+	if err := deps.checkLocalPort(cfg.ListenAddress, cfg.LocalPort); err != nil {
+		return err
+	}
+
 	client, err := deps.newClient(ctx, cfg.Profile, cfg.Region)
 	if err != nil {
 		return err
@@ -140,6 +149,19 @@ func runWithContext(ctx context.Context, cfg config.Config, deps dependencies) e
 			return err
 		}
 	}
+}
+
+// checkLocalPort reports whether the local port can be bound on address.
+func checkLocalPort(address, port string) error {
+	if address == "" {
+		address = "127.0.0.1"
+	}
+	endpoint := net.JoinHostPort(address, port)
+	listener, err := net.Listen("tcp", endpoint)
+	if err != nil {
+		return fmt.Errorf("local port %s is already in use (is another tunnel running?): %w", endpoint, err)
+	}
+	return listener.Close()
 }
 
 func ensureSocat(ctx context.Context, client sessionClient, target, host, port string) error {
