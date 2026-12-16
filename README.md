@@ -35,12 +35,12 @@ The bastion needs SSM, access to the RDS instance, `socat`, and `sudo`.
 
 Conduit starts or reuses `socat` before it opens the tunnel. On the bastion, `socat` listens on a port between 20000 and 29999 derived from `--host` and `--remote-port`, so tunnels to different services through the same bastion never share a listener, even when they use the same `--remote-port`.
 
-When Conduit exits normally, or after `Ctrl+C`, it stops the `socat` listener for that host and port.
+Several Conduit runs, from one or more people, can share a listener. Each run registers itself in `/tmp/conduit-socat-<port>/` on the bastion. When Conduit exits normally, or after `Ctrl+C`, it removes its own entry and stops the `socat` listener only when no other run still uses it. A run that is killed without cleanup leaves its entry behind, so that listener keeps running until the bastion reboots or someone removes the directory and stops it.
 
 It runs this command on the bastion:
 
 ```bash
-if getent hosts example.cxvub4jf47su.eu-central-1.rds.amazonaws.com >/dev/null; then sudo nohup socat TCP-LISTEN:27227,fork,reuseaddr TCP:example.cxvub4jf47su.eu-central-1.rds.amazonaws.com:3306 </dev/null >/tmp/socat-27227.log 2>&1 & else echo conduit-unr""esolved-host; fi
+if getent hosts example.cxvub4jf47su.eu-central-1.rds.amazonaws.com >/dev/null; then sudo mkdir -p /tmp/conduit-socat-27227 && sudo touch /tmp/conduit-socat-27227/<run-id>; sudo nohup socat TCP-LISTEN:27227,fork,reuseaddr TCP:example.cxvub4jf47su.eu-central-1.rds.amazonaws.com:3306 </dev/null >/tmp/socat-27227.log 2>&1 & else echo conduit-unr""esolved-host; fi
 ```
 
 If the bastion cannot resolve `--host`, Conduit exits with an error instead of opening a tunnel that never connects.

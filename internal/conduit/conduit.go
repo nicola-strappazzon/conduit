@@ -4,6 +4,8 @@ package conduit
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -38,8 +40,8 @@ type dependencies struct {
 	browserAvailable func() bool
 	checkLocalPort   func(string, string) error
 	runSession       func(context.Context, sessionClient, aws.SessionParams, config.Config) error
-	ensureSocat      func(context.Context, sessionClient, string, string, string) error
-	stopSocat        func(context.Context, sessionClient, string, string, string) error
+	ensureSocat      func(context.Context, sessionClient, string, string, string, string) error
+	stopSocat        func(context.Context, sessionClient, string, string, string, string) error
 	wait             func(context.Context, time.Duration) error
 }
 
@@ -83,6 +85,12 @@ func runWithContext(ctx context.Context, cfg config.Config, deps dependencies) e
 	if err != nil {
 		return err
 	}
+	// owner identifies this run on the bastion so that exiting never stops a
+	// listener another conduit still uses.
+	owner, err := newOwnerID()
+	if err != nil {
+		return err
+	}
 	var socatReady bool
 	defer func() {
 		if !socatReady {
@@ -90,7 +98,7 @@ func runWithContext(ctx context.Context, cfg config.Config, deps dependencies) e
 		}
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = deps.stopSocat(cleanupCtx, client, cfg.Target, cfg.Host, cfg.RemotePort)
+		_ = deps.stopSocat(cleanupCtx, client, cfg.Target, cfg.Host, cfg.RemotePort, owner)
 	}()
 
 	bastionPort, err := socat.ListenPort(cfg.Host, cfg.RemotePort)
@@ -122,7 +130,7 @@ func runWithContext(ctx context.Context, cfg config.Config, deps dependencies) e
 				return fmt.Errorf("SSO login: %w", err)
 			}
 		}
-		if err := deps.ensureSocat(ctx, client, cfg.Target, cfg.Host, cfg.RemotePort); err != nil {
+		if err := deps.ensureSocat(ctx, client, cfg.Target, cfg.Host, cfg.RemotePort, owner); err != nil {
 			return fmt.Errorf("ensuring socat: %w", err)
 		}
 		socatReady = true
@@ -164,12 +172,20 @@ func checkLocalPort(address, port string) error {
 	return listener.Close()
 }
 
-func ensureSocat(ctx context.Context, client sessionClient, target, host, port string) error {
-	return socat.NewManager(commandRunner{client: client}).Ensure(ctx, target, host, port)
+func newOwnerID() (string, error) {
+	value := make([]byte, 8)
+	if _, err := rand.Read(value); err != nil {
+		return "", fmt.Errorf("generating session id: %w", err)
+	}
+	return hex.EncodeToString(value), nil
 }
 
-func stopSocat(ctx context.Context, client sessionClient, target, host, port string) error {
-	return socat.NewManager(commandRunner{client: client}).Stop(ctx, target, host, port)
+func ensureSocat(ctx context.Context, client sessionClient, target, host, port, owner string) error {
+	return socat.NewManager(commandRunner{client: client}).Ensure(ctx, target, host, port, owner)
+}
+
+func stopSocat(ctx context.Context, client sessionClient, target, host, port, owner string) error {
+	return socat.NewManager(commandRunner{client: client}).Stop(ctx, target, host, port, owner)
 }
 
 type commandRunner struct {
@@ -214,7 +230,7 @@ func (r commandRunner) Run(ctx context.Context, target, command string) (string,
 	case <-time.After(time.Second):
 	}
 
-	if _, err := io.WriteString(terminal, command+"\nexit\n"); err != nil {
+	if _, err := io.WriteString(terminal, shellScript(command)); err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		<-outputDone
@@ -234,6 +250,14 @@ func (r commandRunner) Run(ctx context.Context, target, command string) (string,
 	<-outputDone
 
 	return output.String(), nil
+}
+
+// shellScript wraps command so that bash reads it and the final exit as one
+// compound command before running any of it. Foreground sudo flushes pending
+// terminal input, so an exit typed on its own line after the command would be
+// discarded and the setup session would never end.
+func shellScript(command string) string {
+	return "{ " + command + "\n}; exit\n"
 }
 
 func waitForReconnect(ctx context.Context, delay time.Duration) error {

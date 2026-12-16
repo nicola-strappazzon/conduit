@@ -23,7 +23,10 @@ const (
 // terminal echo of the command itself never matches.
 const unresolvedMarker = "conduit-unresolved-host"
 
-var hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$`)
+var (
+	hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$`)
+	ownerPattern    = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
+)
 
 // Runner runs a command in an interactive session on an SSM-managed target.
 type Runner interface {
@@ -40,9 +43,10 @@ func NewManager(runner Runner) Manager {
 	return Manager{runner: runner}
 }
 
-// Ensure asks the bastion to start or reuse the listener for port.
-func (m Manager) Ensure(ctx context.Context, target, host, port string) error {
-	command, err := EnsureCommand(host, port)
+// Ensure asks the bastion to start or reuse the listener for host and port and
+// registers owner as one of its users.
+func (m Manager) Ensure(ctx context.Context, target, host, port, owner string) error {
+	command, err := EnsureCommand(host, port, owner)
 	if err != nil {
 		return err
 	}
@@ -57,10 +61,11 @@ func (m Manager) Ensure(ctx context.Context, target, host, port string) error {
 	return nil
 }
 
-// Stop stops the listener for host and port without affecting socat listeners
-// for other services.
-func (m Manager) Stop(ctx context.Context, target, host, port string) error {
-	command, err := StopCommand(host, port)
+// Stop unregisters owner from the listener for host and port and stops the
+// listener once no other conduit uses it. Listeners for other services are
+// never affected.
+func (m Manager) Stop(ctx context.Context, target, host, port, owner string) error {
+	command, err := StopCommand(host, port, owner)
 	if err != nil {
 		return err
 	}
@@ -94,26 +99,50 @@ func listenPort(host, port string) (int, int, error) {
 	return listenPortBase + int(sum.Sum32()%listenPortRange), value, nil
 }
 
-// EnsureCommand builds the socat command used on the bastion. It starts the
-// listener only when the bastion can resolve host; socat resolves the target
-// on each connection, so a wrong host would otherwise fail silently.
-func EnsureCommand(host, port string) (string, error) {
-	listen, value, err := listenPort(host, port)
-	if err != nil {
-		return "", err
-	}
-
-	half := len(unresolvedMarker) / 2
-	return fmt.Sprintf("if getent hosts %s >/dev/null; then sudo nohup socat TCP-LISTEN:%d,fork,reuseaddr TCP:%s:%d </dev/null >/tmp/socat-%d.log 2>&1 & else echo %s\"\"%s; fi",
-		host, listen, host, value, listen, unresolvedMarker[:half], unresolvedMarker[half:]), nil
+// ownersDir is the bastion directory that holds one file per conduit using
+// the listener on listen. The listener is stopped only when it is empty.
+func ownersDir(listen int) string {
+	return fmt.Sprintf("/tmp/conduit-socat-%d", listen)
 }
 
-// StopCommand builds the command that stops the listener for host and port.
-func StopCommand(host, port string) (string, error) {
+func validateOwner(owner string) error {
+	if !ownerPattern.MatchString(owner) {
+		return fmt.Errorf("owner must contain only letters, digits and dashes")
+	}
+	return nil
+}
+
+// EnsureCommand builds the socat command used on the bastion. It registers
+// owner as a user of the listener and starts or reuses it, but only when the
+// bastion can resolve host; socat resolves the target on each connection, so
+// a wrong host would otherwise fail silently.
+func EnsureCommand(host, port, owner string) (string, error) {
 	listen, value, err := listenPort(host, port)
 	if err != nil {
 		return "", err
 	}
+	if err := validateOwner(owner); err != nil {
+		return "", err
+	}
 
-	return fmt.Sprintf("sudo pkill -f 'socat TCP-LISTEN:%d,fork,reuseaddr TCP:%s:%d' || true", listen, host, value), nil
+	dir := ownersDir(listen)
+	half := len(unresolvedMarker) / 2
+	return fmt.Sprintf("if getent hosts %s >/dev/null; then sudo mkdir -p %s && sudo touch %s/%s; sudo nohup socat TCP-LISTEN:%d,fork,reuseaddr TCP:%s:%d </dev/null >/tmp/socat-%d.log 2>&1 & else echo %s\"\"%s; fi",
+		host, dir, dir, owner, listen, host, value, listen, unresolvedMarker[:half], unresolvedMarker[half:]), nil
+}
+
+// StopCommand builds the command that unregisters owner and stops the
+// listener for host and port when no other conduit still uses it.
+func StopCommand(host, port, owner string) (string, error) {
+	listen, value, err := listenPort(host, port)
+	if err != nil {
+		return "", err
+	}
+	if err := validateOwner(owner); err != nil {
+		return "", err
+	}
+
+	dir := ownersDir(listen)
+	return fmt.Sprintf("sudo rm -f %s/%s; if sudo rmdir %s 2>/dev/null; then sudo pkill -f 'socat TCP-LISTEN:%d,fork,reuseaddr TCP:%s:%d'; fi; true",
+		dir, owner, dir, listen, host, value), nil
 }

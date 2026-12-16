@@ -84,13 +84,13 @@ func TestRunWithInjectedDependencies(t *testing.T) {
 			assert.Equal(t, []string{bastionPort}, params.Parameters["portNumber"])
 			return errors.New("plugin exited")
 		},
-		ensureSocat: func(_ context.Context, _ sessionClient, target, host, port string) error {
+		ensureSocat: func(_ context.Context, _ sessionClient, target, host, port, _ string) error {
 			assert.Equal(t, "i-test", target)
 			assert.Equal(t, "database.internal", host)
 			assert.Equal(t, "3307", port)
 			return nil
 		},
-		stopSocat: func(context.Context, sessionClient, string, string, string) error { return nil },
+		stopSocat: func(context.Context, sessionClient, string, string, string, string) error { return nil },
 		wait: func(context.Context, time.Duration) error {
 			assert.Fail(t, "wait called with reconnect disabled")
 			return nil
@@ -112,7 +112,8 @@ func TestRunWithInjectedDependencies(t *testing.T) {
 }
 
 func TestRunEnsuresSocatBeforeForwarding(t *testing.T) {
-	var ensured bool
+	var ensured, stopped bool
+	var ensureOwner string
 	deps := dependencies{
 		newClient: func(context.Context, string, string) (sessionClient, error) {
 			return fakeSessionClient{}, nil
@@ -121,17 +122,21 @@ func TestRunEnsuresSocatBeforeForwarding(t *testing.T) {
 		openURL:          func(string, string) error { return nil },
 		browserAvailable: func() bool { return true },
 		checkLocalPort:   func(string, string) error { return nil },
-		ensureSocat: func(_ context.Context, _ sessionClient, target, host, port string) error {
+		ensureSocat: func(_ context.Context, _ sessionClient, target, host, port, owner string) error {
 			ensured = true
+			ensureOwner = owner
 			assert.Equal(t, "i-bastion", target)
 			assert.Equal(t, "database.internal", host)
 			assert.Equal(t, "3306", port)
+			assert.NotEmpty(t, owner)
 			return nil
 		},
-		stopSocat: func(_ context.Context, _ sessionClient, target, host, port string) error {
+		stopSocat: func(_ context.Context, _ sessionClient, target, host, port, owner string) error {
+			stopped = true
 			assert.Equal(t, "i-bastion", target)
 			assert.Equal(t, "database.internal", host)
 			assert.Equal(t, "3306", port)
+			assert.Equal(t, ensureOwner, owner)
 			return nil
 		},
 		runSession: func(context.Context, sessionClient, aws.SessionParams, config.Config) error { return nil },
@@ -144,6 +149,7 @@ func TestRunEnsuresSocatBeforeForwarding(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.True(t, ensured)
+	assert.True(t, stopped)
 }
 
 func TestRunSkipsBrowserWhenUnavailable(t *testing.T) {
@@ -172,8 +178,8 @@ func TestRunSkipsBrowserWhenUnavailable(t *testing.T) {
 				},
 				browserAvailable: func() bool { return test.available },
 				checkLocalPort:   func(string, string) error { return nil },
-				ensureSocat:      func(context.Context, sessionClient, string, string, string) error { return nil },
-				stopSocat:        func(context.Context, sessionClient, string, string, string) error { return nil },
+				ensureSocat:      func(context.Context, sessionClient, string, string, string, string) error { return nil },
+				stopSocat:        func(context.Context, sessionClient, string, string, string, string) error { return nil },
 				runSession:       func(context.Context, sessionClient, aws.SessionParams, config.Config) error { return nil },
 				wait:             func(context.Context, time.Duration) error { return nil },
 			}
@@ -201,8 +207,8 @@ func TestRunWithoutSSORefresh(t *testing.T) {
 			t.Fatal("SSO login must not run")
 			return nil
 		},
-		ensureSocat: func(context.Context, sessionClient, string, string, string) error { return nil },
-		stopSocat:   func(context.Context, sessionClient, string, string, string) error { return nil },
+		ensureSocat: func(context.Context, sessionClient, string, string, string, string) error { return nil },
+		stopSocat:   func(context.Context, sessionClient, string, string, string, string) error { return nil },
 		runSession:  func(context.Context, sessionClient, aws.SessionParams, config.Config) error { sessions++; return nil },
 		wait:        func(context.Context, time.Duration) error { return context.Canceled },
 	}
@@ -221,7 +227,7 @@ func TestRunFailsWhenLocalPortIsInUse(t *testing.T) {
 			assert.Equal(t, "3308", port)
 			return errors.New("local port 127.0.0.1:3308 is already in use")
 		},
-		ensureSocat: func(context.Context, sessionClient, string, string, string) error {
+		ensureSocat: func(context.Context, sessionClient, string, string, string, string) error {
 			t.Fatal("socat must not be started when the local port is busy")
 			return nil
 		},
@@ -245,4 +251,8 @@ func TestCheckLocalPort(t *testing.T) {
 
 	assert.NoError(t, listener.Close())
 	assert.NoError(t, checkLocalPort("", port))
+}
+
+func TestShellScriptReadsExitWithCommand(t *testing.T) {
+	assert.Equal(t, "{ sudo nohup socat TCP-LISTEN:1,fork TCP:db:2 &\n}; exit\n", shellScript("sudo nohup socat TCP-LISTEN:1,fork TCP:db:2 &"))
 }
