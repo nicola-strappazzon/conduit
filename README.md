@@ -26,7 +26,9 @@ Details on the bastion listener are in the [AWS guide](docs/aws.md#the-bastion-l
 
 ## Installation
 
-On macOS, with Homebrew:
+### macOS
+
+Using [Homebrew](https://brew.sh/):
 
 ```bash
 brew install nicola-strappazzon/tap/conduit
@@ -35,7 +37,9 @@ brew install nicola-strappazzon/tap/conduit
 The Homebrew cask automatically removes the macOS quarantine attribute from the
 installed binary. No manual `xattr` command is needed. This applies only on macOS.
 
-On Linux, from the release archive:
+### Linux
+
+From the release archive:
 
 ```bash
 curl -sL https://github.com/nicola-strappazzon/conduit/releases/latest/download/conduit_linux_amd64.tar.gz | tar -xz conduit
@@ -44,7 +48,9 @@ sudo mv conduit /usr/local/bin/conduit
 
 For ARM, replace `amd64` with `arm64`.
 
-From source, with Go (the version in `go.mod`):
+### From source
+
+With Go (the version in `go.mod`):
 
 ```bash
 task build
