@@ -42,6 +42,12 @@ homebrew_casks:
   - name: conduit
     binaries:
       - conduit
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/conduit"]
+          end
     repository:
       owner: nicola-strappazzon
       name: homebrew-tap
@@ -58,7 +64,7 @@ checksum:
   name_template: "checksums.sha256"
 
 snapshot:
-  version_template: "{{ .Tag }}-next"
+  version_template: "{{ incpatch .Version }}-next"
 
 changelog:
   sort: asc

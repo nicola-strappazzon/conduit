@@ -26,15 +26,20 @@ Details on the bastion listener are in the [AWS guide](docs/aws.md#the-bastion-l
 
 ## Installation
 
-On macOS, with Homebrew:
+### macOS
+
+Using [Homebrew](https://brew.sh/):
 
 ```bash
 brew install nicola-strappazzon/tap/conduit
 ```
 
-If macOS blocks the app, run `xattr -d com.apple.quarantine /opt/homebrew/bin/conduit`.
+The Homebrew cask automatically removes the macOS quarantine attribute from the
+installed binary. No manual `xattr` command is needed. This applies only on macOS.
 
-On Linux, from the release archive:
+### Linux
+
+From the release archive:
 
 ```bash
 curl -sL https://github.com/nicola-strappazzon/conduit/releases/latest/download/conduit_linux_amd64.tar.gz | tar -xz conduit
@@ -43,7 +48,9 @@ sudo mv conduit /usr/local/bin/conduit
 
 For ARM, replace `amd64` with `arm64`.
 
-From source, with Go (the version in `go.mod`):
+### From source
+
+With Go (the version in `go.mod`):
 
 ```bash
 task build
@@ -95,3 +102,11 @@ conduit \
 | `--debug` | Show session details. |
 
 Run `conduit` without flags to see every option. The [AWS guide](docs/aws.md) and [Azure guide](docs/azure.md) cover headless servers, LAN access, shared SSO sessions and troubleshooting.
+
+## Release validation
+
+The [Release Check workflow](.github/workflows/release-check.yml) validates the
+GoReleaser configuration, builds a snapshot, and installs its generated cask in a
+temporary Homebrew prefix on macOS. It checks that quarantine is removed and the
+CLI starts successfully, without publishing a release or changing existing
+Homebrew installations.
