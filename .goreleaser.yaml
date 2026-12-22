@@ -47,7 +47,7 @@ homebrew_casks:
       name: homebrew-tap
       token: "{{ .Env.GITHUB_TOKEN }}"
     homepage: https://github.com/nicola-strappazzon/conduit
-    description: "A CLI that simplifies AWS SSM port forwarding."
+    description: "Reach private databases and services through AWS SSM or Azure Bastion tunnels."
     license: GPL-3.0-only
 
 archives:
