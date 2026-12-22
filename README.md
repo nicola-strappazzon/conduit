@@ -32,7 +32,8 @@ On macOS, with Homebrew:
 brew install nicola-strappazzon/tap/conduit
 ```
 
-If macOS blocks the app, run `xattr -d com.apple.quarantine /opt/homebrew/bin/conduit`.
+The Homebrew cask automatically removes the macOS quarantine attribute from the
+installed binary. No manual `xattr` command is needed. This applies only on macOS.
 
 On Linux, from the release archive:
 
