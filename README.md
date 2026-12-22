@@ -34,6 +34,15 @@ brew install nicola-strappazzon/tap/conduit
 
 If macOS blocks the app, run `xattr -d com.apple.quarantine /opt/homebrew/bin/conduit`.
 
+On Linux, from the release archive:
+
+```bash
+curl -sL https://github.com/nicola-strappazzon/conduit/releases/latest/download/conduit_linux_amd64.tar.gz | tar -xz conduit
+sudo mv conduit /usr/local/bin/conduit
+```
+
+For ARM, replace `amd64` with `arm64`.
+
 From source, with Go (the version in `go.mod`):
 
 ```bash
