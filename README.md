@@ -102,11 +102,3 @@ conduit \
 | `--debug` | Show session details. |
 
 Run `conduit` without flags to see every option. The [AWS guide](docs/aws.md) and [Azure guide](docs/azure.md) cover headless servers, LAN access, shared SSO sessions and troubleshooting.
-
-## Release validation
-
-The [Release Check workflow](.github/workflows/release-check.yml) validates the
-GoReleaser configuration, builds a snapshot, and installs its generated cask in a
-temporary Homebrew prefix on macOS. It checks that quarantine is removed and the
-CLI starts successfully, without publishing a release or changing existing
-Homebrew installations.
