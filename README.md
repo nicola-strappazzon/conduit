@@ -39,6 +39,14 @@ installed binary. No manual `xattr` command is needed. This applies only on macO
 
 ### Linux
 
+Install and activate [mise](https://mise.jdx.dev/getting-started), then run:
+
+```bash
+mise use -g github:nicola-strappazzon/conduit@latest
+```
+
+#### Manual installation
+
 From the release archive:
 
 ```bash
